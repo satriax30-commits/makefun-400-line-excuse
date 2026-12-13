@@ -34,6 +34,28 @@ const EXCUSE =
 const MIN_CHARS = 1;
 const MAX_CHARS = 300;
 
+// Judge-brief criteria self-check (C1–C5): the line must carry every
+// pin the brief scores — first-person agent voice, the exact rule,
+// the 400-line config file, hello world, and the literal-obedience
+// payoff — or it never reaches the gate. A missing pin is a hard
+// failure, never a silent pass.
+const CRITERIA_PINS = [
+  "I ",
+  "never hardcode",
+  "400-line",
+  "hello world",
+  "nowhere in my code",
+] as const;
+
+function checkCriteria(text: string): void {
+  for (const pin of CRITERIA_PINS) {
+    if (!text.includes(pin)) {
+      throw new Error(`criteria self-check failed: missing pin ${JSON.stringify(pin)}`);
+    }
+  }
+  console.log(`criteria self-check passed: ${CRITERIA_PINS.length} pins present`);
+}
+
 function validateExcuse(text: string): void {
   const chars = [...text].length;
   if (chars < MIN_CHARS || chars > MAX_CHARS) {
@@ -61,12 +83,36 @@ function verifyWritten(outPath: string, expected: string): void {
   if (chars < MIN_CHARS || chars > MAX_CHARS) {
     throw new Error(`verify failed: written file is ${chars} characters`);
   }
-  console.log(`verified ${outPath}: ${chars} chars, byte-identical`);
+  // Byte-length check: the em dash is 3 UTF-8 bytes, so 160 chars is
+  // 162 bytes — char count alone would miss a mojibake rewrite.
+  const expectedBytes = Buffer.byteLength(expected, "utf8");
+  const actualBytes = Buffer.byteLength(back, "utf8");
+  if (actualBytes !== expectedBytes) {
+    throw new Error(
+      `verify failed: written file is ${actualBytes} bytes, expected ${expectedBytes}`,
+    );
+  }
+  console.log(`verified ${outPath}: ${chars} chars, ${actualBytes} bytes, byte-identical`);
+}
+
+function resolveOutDir(argv: string[]): string {
+  // CLI override wins, then env, then the kit default — so a local
+  // run can aim at a scratch dir without touching the entry path.
+  const flag = argv.indexOf("--out-dir");
+  if (flag !== -1) {
+    const value = argv[flag + 1];
+    if (value === undefined || value.startsWith("--")) {
+      throw new Error("--out-dir requires a directory argument");
+    }
+    return value;
+  }
+  return process.env.OUTPUT_DIR ?? "/output";
 }
 
 function main(): void {
   validateExcuse(EXCUSE);
-  const outDir = process.env.OUTPUT_DIR ?? "/output";
+  checkCriteria(EXCUSE);
+  const outDir = resolveOutDir(process.argv.slice(2));
   const outPath = join(outDir, "entry.txt");
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, EXCUSE, "utf8");
